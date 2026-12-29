@@ -1,0 +1,54 @@
+@font-face{font-family:Haizhou;src:url('../../union/NotoSansSC.ttf') format('truetype');font-display:swap}
+.studio{container-type:inline-size}
+.hzHint,.hzLine{
+  position:absolute;pointer-events:none;left:50%;transform:translateX(-50%);
+  font:400 1.640625cqw/1.33 Haizhou,'Microsoft YaHei',sans-serif;
+  text-align:center;color:#fff7e2;z-index:2
+}
+/* HaizhouControls.Hint, 1280 x 720. Keep both rules and letters steady. */
+.hzHint{
+  top:2.639%;width:max-content;min-width:15.3125%;max-width:61.5625%;
+  padding:.390625cqw 3.28125cqw;min-height:2.96875cqw
+}
+.hzHint:before,.hzHint:after,.hzLine:before,.hzLine:after{
+  content:'';position:absolute;inset:0;z-index:-1
+}
+.hzHint:before{
+  background:linear-gradient(90deg,transparent,black 9.45% 90.55%,transparent);
+  animation:hintBreath 1.6s ease-in-out infinite
+}
+@keyframes hintBreath{0%,100%{opacity:.88}50%{opacity:.54}}
+.hzHint:after,.hzHint span:after{
+  content:'';position:absolute;left:0;right:0;top:0;height:.1171875cqw;
+  background:#ffe7ad;mask:url('../../union/cue.png') center 33%/100% 33333% no-repeat;opacity:.91
+}
+.hzHint span:after{top:auto;bottom:0}
+/* Keep the lower band inside the unoccupied part of the close-up. */
+.hzLine{
+  bottom:0;width:100%;height:15.4%;font-size:1.6875cqw;color:white;
+  text-shadow:0 .07cqw .18cqw #000;animation:appear .2s both
+}
+.hzLine:before{
+  background:rgba(0,0,0,.62);
+  mask:linear-gradient(90deg,transparent,#000 20% 80%,transparent),
+       linear-gradient(transparent,#000 33.33% 80%,transparent);
+  mask-composite:intersect
+}
+.hzLine b,.hzLine div{position:absolute;left:17.5%;width:65%;transform:translateY(-50%)}
+.hzLine b{top:16.5%;color:#e9c47c;text-shadow:.06cqw .06cqw .16cqw #000,0 0 .4cqw #000}
+.hzLine:after{inset:30% 25% auto;height:.084375cqw;background:linear-gradient(90deg,transparent,#d8bf88 16.67% 83.33%,transparent)}
+.hzLine div{top:59%}
+.beacon{
+  position:absolute;width:17px;height:17px;background:#42494b;border:2px solid #fff4da;
+  border-radius:50%;pointer-events:none;transform:translate(-50%,-50%);box-shadow:0 0 0 1.5px #353331bf,0 1px 5px #0006
+}
+.beacon.anchor{background:#f7dc9c;border-color:#3d3e39;box-shadow:0 0 0 1.5px #fff6db}
+.beacon:after{content:'';position:absolute;inset:-3px;border:1.5px solid #655e50;border-radius:50%;box-shadow:0 0 0 1px #fff6db;animation:ripple 1.6s ease-out infinite}
+@media(prefers-reduced-motion:reduce){.hzHint:before{animation:none;opacity:.8}.beacon:after{animation:none}}
+
+/* Keep the application control and its beacon outside the shaded area. */
+.studio:has(.vacancy) .hzLine:before{
+  mask:linear-gradient(90deg,transparent 33%,black 42% 58%,transparent 67%),
+       linear-gradient(transparent,#000 33.33% 80%,transparent);
+  mask-composite:intersect
+}

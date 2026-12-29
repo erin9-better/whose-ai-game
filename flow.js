@@ -1,0 +1,190 @@
+import { createHostAudio } from './audio/host-audio.js'
+
+const stage=document.querySelector('main')
+const hostAudio=createHostAudio()
+const registry=[
+ {id:'one',url:'one/?restart=1',done:'office:enter-investigation'},
+ {id:'xinghan',url:'xinghan.html',done:'flow:complete',ready:'flow:ready'},
+ {id:'two',url:'two/',done:'bridge02:complete'},
+ {id:'school',slot:2,ready:'flow:ready',done:'flow:complete'},
+ {id:'three',url:'three/',done:'bridge03:complete'},
+ {id:'haizhou',slot:3,ready:'flow:ready',done:'flow:complete'},
+ {id:'four',url:'four/',done:'bridge04:complete'},
+ {id:'policy',slot:4,ready:'flow:ready',done:'flow:vote'},
+ {id:'end',url:'end/WHOSE-AI.html'}
+]
+const keys={'reviewer-health':'record','pay-slip':'pay','data-rights':'ownership',delivery:'license'}
+const ids=Object.fromEntries(Object.entries(keys).map(([k,v])=>['evidence.xinghan.'+k,'xinghan.'+v]))
+Object.assign(ids,{'evidence.qingling.education-access':'school.1','evidence.qingling.history-check':'school.2','evidence.qingling.knowledge-coverage':'school.3','evidence.haizhou.compute-gap':'haizhou.1','evidence.haizhou.team-outlook':'haizhou.2'})
+const state={phase:'starting',history:[],evidence:[]}
+window.flowState=()=>structuredClone(state)
+const record=(event)=>{state.history.push({event,ms:Math.round(performance.now())});console.info('Flow012',event,Math.round(performance.now()))}
+function fail(e){console.error(e);document.querySelector('#failure').hidden=false;state.phase='failed'}
+let preparedFrame,unity
+function enter(i,previous=null,hold=false){
+ const scene=registry[i], frame=scene.slot?unity:document.createElement('iframe')
+ if(scene.ready)unity=frame
+ if(!scene.ready){
+  frame.flowAudioSession=hostAudio.session(scene.id)
+  frame.flowAudioSession.activate()
+ }
+ frame.title=scene.id
+ frame.allow='fullscreen'
+ if(hold){
+  preparedFrame=frame
+  frame.dataset.enter='0'
+  frame.inert=true
+  record('unity:warmup')
+ }
+ frame.dataset.cards=JSON.stringify(Object.entries(ids).map(([id,key])=>({id:key,acquired:state.evidence.includes(id)})).filter(c=>scene.id!=='two'||c.acquired))
+ frame.style.opacity='0';frame.style.pointerEvents='none'
+ if(!hold){state.phase=scene.id+':loading';record(state.phase)}
+ let locked=false
+ const events=new AbortController()
+ const bind=()=>{
+  const win=frame.contentWindow
+  const on=(name,fn)=>win.addEventListener(name,fn,{signal:events.signal})
+  on('flow:error',e=>fail(e.detail))
+  if(scene.ready){
+   on("flow:policy",e=>{state.policy=JSON.parse(e.detail)})
+   on("flow:summit",e=>{state.phase="summit";record(e.detail)})
+   for(const step of ['boot','prepared','activate','loaded'])on('flow:'+step,()=>record('unity:'+step))
+  }
+  if(scene.id==='one'){
+   const observe=new MutationObserver(()=>{
+    if(!locked&&!preparedFrame&&win.document.querySelector('.departure:not(.intro) section')){
+     observe.disconnect()
+     enter(i+1,frame,true)
+    }
+   })
+   observe.observe(win.document.body,{subtree:true,childList:true})
+   events.signal.addEventListener('abort',()=>observe.disconnect())
+  }
+  async function show(){
+   if(locked||state.phase==='failed')return
+   if(previous){
+    record('unity:first-frame')
+    // Departure has already faded to black before its completion event.
+    frame.inert=false
+    preparedFrame=null
+    previous.remove()
+    previous=null
+   }
+   state.phase=scene.id;record(scene.id)
+   if(scene.id==='end'){
+    const final=new MutationObserver(()=>{
+     if(win.document.querySelector('.signature')){final.disconnect();record('signature');window.dispatchEvent(new CustomEvent('flow:finished',{detail:window.flowState()}))}
+    })
+    final.observe(win.document.body,{childList:true,subtree:true})
+   }
+   if(scene.ready)releaseWarmup()
+   if(scene.ready){
+    frame.style.transition='opacity .36s ease'
+    frame.addEventListener('transitionend',()=>{frame.style.transition='';record('unity:visible')},{once:true})
+   }
+   frame.style.opacity='1';frame.style.pointerEvents='auto'
+   win.focus();if(scene.ready)win.document.querySelector('canvas').focus()
+  }
+  if(scene.done)on(scene.done,async e=>{
+   if(locked||(state.phase!==scene.id&&!(scene.id==='policy'&&state.phase==='summit')))return
+   if(i===0&&e.detail?.location!=='xinghan')return
+   locked=true;events.abort();frame.flowAudioSession?.close();record(state.phase+':done')
+   state.phase='switching';frame.style.pointerEvents='none';frame.blur()
+   frame.inert=true
+   if(i===0)state.destination=e.detail
+   try{
+    if(scene.id==='policy'){
+     const value=Number(e.detail)
+     if(!e.detail||!Number.isInteger(value)||value<0||value>100)throw Error('Invalid vote')
+     state.support=value
+     await (await win.engine).Quit()
+     frame.remove()
+     unity=null
+    }else if(scene.ready){
+     const evidence=[...new Set(e.detail.split(','))]
+     const required=Object.keys(ids).slice(0,({xinghan:4,school:7,haizhou:9})[scene.id])
+     if(evidence.length!==required.length||required.some(id=>!evidence.includes(id)))throw Error('Evidence mismatch: '+e.detail)
+     state.evidence=evidence
+     try{sessionStorage.setItem('flow012.archive',JSON.stringify(evidence))}catch{}
+     frame.dataset.enter='0'
+     frame.style.opacity='0'
+    }else{
+     if(scene.id==='three')await frame.animate([{opacity:1},{opacity:0}],{duration:340,fill:'forwards'}).finished
+     if(preparedFrame){
+      state.phase='xinghan:loading';record(state.phase)
+      preparedFrame.dataset.enter='1'
+     }else enter(i+1,frame)
+     return
+    }
+    enter(i+1)
+   }catch(err){fail(err)}
+  })
+  if(scene.ready)on(scene.ready,show);else show()
+ }
+ if(scene.slot){
+  bind()
+  frame.inert=false
+  frame.contentWindow.focus()
+  frame.dataset.enter=String(scene.slot)
+  return
+ }
+ if(scene.ready&&!hold)frame.dataset.enter='1'
+ frame.onload=bind
+ const url=new URL(scene.url,location.href)
+ if(scene.id==='end')url.searchParams.set('support',state.support)
+ if(!scene.ready&&new URLSearchParams(location.search).has('audioDebug'))url.searchParams.set('audioDebug','1')
+ frame.src=url.href
+ stage.append(frame)
+}
+enter(0)
+// Warm static assets first. Gameplay stays gated until office:enter-investigation.
+const warm=new Map()
+function releaseWarmup(){
+ for(const pending of warm.values())pending.then(url=>{if(url.startsWith('blob:'))URL.revokeObjectURL(url)},()=>{})
+ warm.clear()
+}
+const pieces=[["Build/part-00-d9e10f8ee6eaf93e.bin", 16777216], ["Build/part-01-d948f1ea1fe668ee.bin", 16777216], ["Build/part-02-737fa602a25995ca.bin", 16777216], ["Build/part-03-00327995ce6dbb74.bin", 16777216], ["Build/part-04-3742e78bae19db61.bin", 16777216], ["Build/part-05-744499d97c8b4e6b.bin", 16777216], ["Build/part-06-081a5f8857e87f07.bin", 16777216], ["Build/part-07-36c9a5d7640f0713.bin", 16777216], ["Build/part-08-42533c91d341d2ac.bin", 16777216], ["Build/part-09-0025efc564b8b97d.bin", 16777216], ["Build/part-10-087b6b92ba718575.bin", 16777216], ["Build/part-11-a2a1043c75769068.bin", 16777216], ["Build/part-12-b28cf2eb10591c66.bin", 16777216], ["Build/part-13-cfa7bd0f57ab6f12.bin", 16777216], ["Build/part-14-32292918a6a78c9e.bin", 16777216], ["Build/part-15-898658977224f9c2.bin", 16777216], ["Build/part-16-033c621e4d43c4cb.bin", 16777216], ["Build/part-17-512e99bf5442476e.bin", 15432703]]
+async function loadData(){
+ const blobs=[]
+ let next=0
+ async function worker(){
+  while(next<pieces.length){
+   const i=next++, [path,size]=pieces[i]
+   for(let attempt=0;;attempt++){
+    try{
+     const r=await fetch(path)
+     if(!r.ok)throw Error(path+' HTTP '+r.status)
+     const blob=await r.blob()
+     if(blob.size!==size)throw Error(path+' incomplete')
+     blobs[i]=blob
+     break
+    }catch(e){
+     if(attempt>=2)throw e
+     await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
+    }
+   }
+  }
+ }
+ await Promise.all([worker(),worker(),worker()])
+ return URL.createObjectURL(new Blob(blobs,{type:'application/octet-stream'}))
+}
+window.flowResource=url=>{
+ if(warm.has(url))return warm.get(url)
+ if(url!=='Build/Xinghan.data')return url
+ const pending=loadData().catch(e=>{warm.delete(url);throw e})
+ warm.set(url,pending)
+ return pending
+}
+setTimeout(async()=>{
+ for(const suffix of ['wasm','data']){
+  if(state.phase!=='one'||preparedFrame)break
+  const url='Build/Xinghan.'+suffix
+  if(suffix==='data'){try{await window.flowResource(url)}catch(e){console.warn(e)}break}
+  const pending=fetch(url,{priority:'low'}).then(r=>{if(!r.ok)throw Error(r.status);return r.blob()})
+    .then(blob=>URL.createObjectURL(blob)).catch(()=>url)
+  warm.set(url,pending)
+  await pending
+ }
+},3200)
+
+

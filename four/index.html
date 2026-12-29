@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>谁的智能 · 三份调查档案</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="src/HaizhouUI.css"><link rel="stylesheet" href="style.css?v=brief04-3">
+<style>
+#brief section{height:auto;padding:.17cqw .17cqw 3.2cqw}
+#brief p{margin:1cqw 4.2cqw;text-align:left;font:500 1.9cqw/1.55 Haizhou}
+#brief p:first-of-type{margin-top:2.2cqw}
+#brief p:last-of-type{margin-bottom:2.5cqw}
+#brief:has(#confirm[hidden]) section{padding-bottom:7.7cqw}
+</style>
+<script src="../audio/defaults.js"></script>
+<script>window.gameAudioConfig = { "bridge04.evidence.open": { file: "../four/evidence-paper.mp3", gain: 0.25 } };</script>
+<script src="../audio/game-audio.js"></script>
+<script>window.GameAudio.preload(["bridge04.evidence.open", "ui.cancel", "ui.popup", "labels.appear", "investigation.complete"]);</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<main>
+<canvas></canvas>
+<div id="date">2026.06.16<strong>林序工作室</strong></div>
+<div id="thought" hidden></div>
+<button id="publish" data-audio="off" class="action" hidden>提交综合调查报告</button>
+<div id="reader" hidden><img alt=""><button data-audio="off" aria-label="关闭证据卡">×</button></div>
+<div id="brief" hidden><section role="dialog" aria-labelledby="committee">
+<header id="committee">沧澜国家AI公共利益委员会</header>
+<p>报告已接收。</p>
+<p>峰会召开在即，我们需要进一步明确：<br>在现有资源条件下，哪些问题可以通过国内政策改善，<br>哪些仍需寻求国际合作？</p>
+<p>请开展政策模拟推演，为峰会提案提供依据。</p>
+<button id="confirm" class="action" hidden>进入政策推演室</button></section></div>
+<div id="black"></div>
+</main>
+<script type="module" src="./src/story.js"></script></html>
