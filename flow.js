@@ -1,4 +1,6 @@
-import { createHostAudio } from './audio/host-audio.js'
+import { createHostAudio } from './audio/host-audio.js?v=2'
+import {prepareBridge} from './prepare.js'
+const loading=document.querySelector('#loading'), statusText=document.querySelector('#status')
 
 const stage=document.querySelector('main')
 const hostAudio=createHostAudio()
@@ -19,7 +21,7 @@ Object.assign(ids,{'evidence.qingling.education-access':'school.1','evidence.qin
 const state={phase:'starting',history:[],evidence:[]}
 window.flowState=()=>structuredClone(state)
 const record=(event)=>{state.history.push({event,ms:Math.round(performance.now())});console.info('Flow012',event,Math.round(performance.now()))}
-function fail(e){console.error(e);document.querySelector('#failure').hidden=false;state.phase='failed'}
+function fail(e){loading.hidden=true;console.error(e);document.querySelector('#failure').hidden=false;state.phase='failed'}
 let preparedFrame,unity
 function enter(i,previous=null,hold=false){
  const scene=registry[i], frame=scene.slot?unity:document.createElement('iframe')
@@ -70,7 +72,9 @@ function enter(i,previous=null,hold=false){
     previous.remove()
     previous=null
    }
+   loading.hidden=true
    state.phase=scene.id;record(scene.id)
+   if(i===0)setTimeout(warmUnity,3200)
    if(scene.id==='end'){
     const final=new MutationObserver(()=>{
      if(win.document.querySelector('.signature')){final.disconnect();record('signature');window.dispatchEvent(new CustomEvent('flow:finished',{detail:window.flowState()}))}
@@ -91,7 +95,7 @@ function enter(i,previous=null,hold=false){
    locked=true;events.abort();frame.flowAudioSession?.close();record(state.phase+':done')
    state.phase='switching';frame.style.pointerEvents='none';frame.blur()
    frame.inert=true
-   if(i===0)state.destination=e.detail
+   if(i===0){state.destination=e.detail;setTimeout(showUnityProgress,450)}
    try{
     if(scene.id==='policy'){
      const value=Number(e.detail)
@@ -133,8 +137,10 @@ function enter(i,previous=null,hold=false){
  const url=new URL(scene.url,location.href)
  if(scene.id==='end')url.searchParams.set('support',state.support)
  if(!scene.ready&&new URLSearchParams(location.search).has('audioDebug'))url.searchParams.set('audioDebug','1')
- frame.src=url.href
- stage.append(frame)
+ const mount=()=>{frame.src=url.href;stage.append(frame)}
+ if(['one','two','three','four'].includes(scene.id)){
+  prepareBridge(scene.id,frame.flowAudioSession).then(mount).catch(fail)
+ }else mount()
 }
 enter(0)
 // Warm static assets first. Gameplay stays gated until office:enter-investigation.
@@ -144,7 +150,14 @@ function releaseWarmup(){
  warm.clear()
 }
 const pieces=[["Build/part-00-d9e10f8ee6eaf93e.bin", 16777216], ["Build/part-01-d948f1ea1fe668ee.bin", 16777216], ["Build/part-02-737fa602a25995ca.bin", 16777216], ["Build/part-03-00327995ce6dbb74.bin", 16777216], ["Build/part-04-3742e78bae19db61.bin", 16777216], ["Build/part-05-744499d97c8b4e6b.bin", 16777216], ["Build/part-06-081a5f8857e87f07.bin", 16777216], ["Build/part-07-36c9a5d7640f0713.bin", 16777216], ["Build/part-08-42533c91d341d2ac.bin", 16777216], ["Build/part-09-0025efc564b8b97d.bin", 16777216], ["Build/part-10-087b6b92ba718575.bin", 16777216], ["Build/part-11-a2a1043c75769068.bin", 16777216], ["Build/part-12-b28cf2eb10591c66.bin", 16777216], ["Build/part-13-cfa7bd0f57ab6f12.bin", 16777216], ["Build/part-14-32292918a6a78c9e.bin", 16777216], ["Build/part-15-898658977224f9c2.bin", 16777216], ["Build/part-16-033c621e4d43c4cb.bin", 16777216], ["Build/part-17-512e99bf5442476e.bin", 15432703]]
+let chunksDone=0
+function showUnityProgress(){
+ if(state.phase!=='xinghan:loading')return
+ loading.hidden=false
+ statusText.textContent=chunksDone===pieces.length?'正在启动调查场景…':'正在下载调查场景　'+chunksDone+' / '+pieces.length
+}
 async function loadData(){
+ chunksDone=0
  const blobs=[]
  let next=0
  async function worker(){
@@ -156,7 +169,7 @@ async function loadData(){
      if(!r.ok)throw Error(path+' HTTP '+r.status)
      const blob=await r.blob()
      if(blob.size!==size)throw Error(path+' incomplete')
-     blobs[i]=blob
+     blobs[i]=blob;chunksDone++;showUnityProgress()
      break
     }catch(e){
      if(attempt>=2)throw e
@@ -175,7 +188,7 @@ window.flowResource=url=>{
  warm.set(url,pending)
  return pending
 }
-setTimeout(async()=>{
+async function warmUnity(){
  for(const suffix of ['wasm','data']){
   if(state.phase!=='one'||preparedFrame)break
   const url='Build/Xinghan.'+suffix
@@ -185,6 +198,6 @@ setTimeout(async()=>{
   warm.set(url,pending)
   await pending
  }
-},3200)
+}
 
 

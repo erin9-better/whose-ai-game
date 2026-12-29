@@ -6,7 +6,7 @@ export function createHostAudio() {
   let loading = 0
 
   function drain() {
-    while (loading < 2 && pending.length) {
+    while (loading < 4 && pending.length) {
       const next = pending.shift()
       loading++
       next().finally(() => { loading--; drain() })
@@ -15,7 +15,7 @@ export function createHostAudio() {
   async function loadBuffer(audio, url) {
     for (let attempt = 0; ; attempt++) {
       try {
-        const response = await fetch(url)
+        const response = await fetch(url, {signal: AbortSignal.timeout(60000)})
         if (!response.ok) throw Error(`Audio request failed: ${response.status}`)
         return await audio.decodeAudioData(await response.arrayBuffer())
       } catch (error) {
@@ -39,6 +39,8 @@ export function createHostAudio() {
     if (!audio) return {}
     const asset = { offset: 0, speeds: new Map() }
     assets.set(key, asset)
+    let ready
+    asset.ready = new Promise(resolve => { ready = resolve })
     pending.push(() => loadBuffer(audio, url).then(buffer => {
       if (trim) {
         const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i))
@@ -58,7 +60,7 @@ export function createHostAudio() {
     }).catch(error => {
       assets.delete(key)
       console.warn('[FlowAudio] preload failed', url, String(error))
-    }))
+    }).finally(() => ready(Boolean(asset.buffer))))
     drain()
     return asset
   }
