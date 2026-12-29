@@ -1,5 +1,5 @@
 import { createHostAudio } from './audio/host-audio.js?v=2'
-import {prepareBridge} from './prepare.js'
+import {prepareBridge} from './prepare.js?v=3'
 const loading=document.querySelector('#loading'), statusText=document.querySelector('#status')
 
 const stage=document.querySelector('main')
@@ -74,7 +74,7 @@ function enter(i,previous=null,hold=false){
    }
    loading.hidden=true
    state.phase=scene.id;record(scene.id)
-   if(i===0)setTimeout(warmUnity,3200)
+
    if(scene.id==='end'){
     const final=new MutationObserver(()=>{
      if(win.document.querySelector('.signature')){final.disconnect();record('signature');window.dispatchEvent(new CustomEvent('flow:finished',{detail:window.flowState()}))}
@@ -139,7 +139,7 @@ function enter(i,previous=null,hold=false){
  if(!scene.ready&&new URLSearchParams(location.search).has('audioDebug'))url.searchParams.set('audioDebug','1')
  const mount=()=>{frame.src=url.href;stage.append(frame)}
  if(['one','two','three','four'].includes(scene.id)){
-  prepareBridge(scene.id,frame.flowAudioSession).then(mount).catch(fail)
+  prepareBridge(scene.id,frame.flowAudioSession,warmUnity).then(mount).catch(fail)
  }else mount()
 }
 enter(0)
@@ -150,54 +150,90 @@ function releaseWarmup(){
  warm.clear()
 }
 const pieces=[["Build/part-00-d9e10f8ee6eaf93e.bin", 16777216], ["Build/part-01-d948f1ea1fe668ee.bin", 16777216], ["Build/part-02-737fa602a25995ca.bin", 16777216], ["Build/part-03-00327995ce6dbb74.bin", 16777216], ["Build/part-04-3742e78bae19db61.bin", 16777216], ["Build/part-05-744499d97c8b4e6b.bin", 16777216], ["Build/part-06-081a5f8857e87f07.bin", 16777216], ["Build/part-07-36c9a5d7640f0713.bin", 16777216], ["Build/part-08-42533c91d341d2ac.bin", 16777216], ["Build/part-09-0025efc564b8b97d.bin", 16777216], ["Build/part-10-087b6b92ba718575.bin", 16777216], ["Build/part-11-a2a1043c75769068.bin", 16777216], ["Build/part-12-b28cf2eb10591c66.bin", 16777216], ["Build/part-13-cfa7bd0f57ab6f12.bin", 16777216], ["Build/part-14-32292918a6a78c9e.bin", 16777216], ["Build/part-15-898658977224f9c2.bin", 16777216], ["Build/part-16-033c621e4d43c4cb.bin", 16777216], ["Build/part-17-512e99bf5442476e.bin", 15432703]]
-let chunksDone=0
+const sizes=new Map(pieces)
+sizes.set('Build/Xinghan.wasm',24128637)
+const total=[...sizes.values()].reduce((a,b)=>a+b,0)
+const received=new Map()
+let lastUpdate=0
 function showUnityProgress(){
  if(state.phase!=='xinghan:loading')return
+ const bytes=[...received.values()].reduce((a,b)=>a+b,0)
+ if(!loading.hidden&&performance.now()-lastUpdate<150&&bytes<total)return
+ lastUpdate=performance.now()
  loading.hidden=false
- statusText.textContent=chunksDone===pieces.length?'正在启动调查场景…':'正在下载调查场景　'+chunksDone+' / '+pieces.length
+ statusText.textContent=bytes===total?'正在启动调查场景…':
+  '正在下载调查场景　'+(bytes/1e6).toFixed(1)+' / '+Math.ceil(total/1e6)+' MB'
+}
+// Only content-addressed data parts can be reused across deployments.
+let cachePromise
+async function download(path,signal){
+ const size=sizes.get(path)
+ const part=path.endsWith('.bin')
+ const cache=part&&await (cachePromise??=Promise.resolve().then(()=>caches.open('whose-ai-parts-v1')).catch(()=>null))
+ if(cache){
+  const hit=await cache.match(path).then(r=>r?.blob()).catch(()=>null)
+  if(hit?.size===size){received.set(path,size);showUnityProgress();return hit}
+ }
+ for(let attempt=0;;attempt++){
+  const controller=new AbortController()
+  const abort=()=>controller.abort()
+  signal?.addEventListener('abort',abort,{once:true})
+  let timeout
+  const reset=()=>{clearTimeout(timeout);timeout=setTimeout(abort,30000)}
+  try{
+   signal?.throwIfAborted()
+   reset()
+   const r=await fetch(path,{priority:'low',signal:controller.signal,cache:attempt?'reload':'default'})
+   if(!r.ok)throw Error(path+' HTTP '+r.status)
+   const reader=r.body.getReader(), blocks=[]
+   let count=0
+   for(;;){
+    const {done,value}=await reader.read()
+    if(done)break
+    reset()
+    blocks.push(value)
+    count+=value.length
+    received.set(path,count)
+    showUnityProgress()
+   }
+   if(count!==size)throw Error(path+' incomplete')
+   const blob=new Blob(blocks,{type:part?'application/octet-stream':'application/wasm'})
+   if(cache)cache.put(path,new Response(blob)).catch(()=>{})
+   return blob
+  }catch(e){
+   abort()
+   received.delete(path)
+   if(signal?.aborted||attempt>=2)throw e
+   await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
+  }finally{
+   clearTimeout(timeout)
+   signal?.removeEventListener('abort',abort)
+  }
+ }
 }
 async function loadData(){
- chunksDone=0
- const blobs=[]
+ const blobs=[],group=new AbortController()
  let next=0
  async function worker(){
   while(next<pieces.length){
-   const i=next++, [path,size]=pieces[i]
-   for(let attempt=0;;attempt++){
-    try{
-     const r=await fetch(path)
-     if(!r.ok)throw Error(path+' HTTP '+r.status)
-     const blob=await r.blob()
-     if(blob.size!==size)throw Error(path+' incomplete')
-     blobs[i]=blob;chunksDone++;showUnityProgress()
-     break
-    }catch(e){
-     if(attempt>=2)throw e
-     await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
-    }
-   }
+   const i=next++
+   blobs[i]=await download(pieces[i][0],group.signal)
   }
  }
- await Promise.all([worker(),worker(),worker()])
+ try{await Promise.all(Array.from({length:4},worker))}
+ catch(e){group.abort();throw e}
  return URL.createObjectURL(new Blob(blobs,{type:'application/octet-stream'}))
 }
 window.flowResource=url=>{
  if(warm.has(url))return warm.get(url)
- if(url!=='Build/Xinghan.data')return url
- const pending=loadData().catch(e=>{warm.delete(url);throw e})
+ if(url!=='Build/Xinghan.data'&&url!=='Build/Xinghan.wasm')return url
+ const job=url.endsWith('.data')?loadData():download(url).then(blob=>URL.createObjectURL(blob))
+ const pending=job.catch(e=>{warm.delete(url);throw e})
  warm.set(url,pending)
  return pending
 }
-async function warmUnity(){
+function warmUnity(){
  for(const suffix of ['wasm','data']){
-  if(state.phase!=='one'||preparedFrame)break
-  const url='Build/Xinghan.'+suffix
-  if(suffix==='data'){try{await window.flowResource(url)}catch(e){console.warn(e)}break}
-  const pending=fetch(url,{priority:'low'}).then(r=>{if(!r.ok)throw Error(r.status);return r.blob()})
-    .then(blob=>URL.createObjectURL(blob)).catch(()=>url)
-  warm.set(url,pending)
-  await pending
+  window.flowResource('Build/Xinghan.'+suffix).catch(console.warn)
  }
 }
-
-
