@@ -165,6 +165,17 @@ function showUnityProgress(){
   '正在下载调查场景　'+(bytes/1e6).toFixed(1)+' / '+Math.ceil(total/1e6)+' MB'
 }
 // Only content-addressed data parts can be reused across deployments.
+// Keep executable JS on Pages. Only the production origin uses the paid mirror.
+const mirror='https://whose-ai-game-1588836624.cos.ap-chongqing.myqcloud.com/'
+const wasmHash='0883f2fcf4828508ccf9b30eff4aa49d95880319015c2a7d4974cd47af9fcac3'
+let useMirror=location.origin==='https://erin9-better.github.io' && !!globalThis.crypto?.subtle
+let mirrorFailures=0
+async function verifyMirror(path,blob){
+ const expected=path.endsWith('.wasm')?wasmHash:path.slice(-20,-4)
+ const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())
+ const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
+ if(!hex.startsWith(expected))throw Error('Unexpected COS content: '+path)
+}
 let cachePromise
 async function download(path,signal){
  const size=sizes.get(path)
@@ -174,16 +185,18 @@ async function download(path,signal){
   const hit=await cache.match(path).then(r=>r?.blob()).catch(()=>null)
   if(hit?.size===size){received.set(path,size);showUnityProgress();return hit}
  }
- for(let attempt=0;;attempt++){
+ const tryMirror=useMirror
+ for(let attempt=tryMirror?-1:0;;attempt++){
+  const remote=attempt===-1
   const controller=new AbortController()
   const abort=()=>controller.abort()
   signal?.addEventListener('abort',abort,{once:true})
   let timeout
-  const reset=()=>{clearTimeout(timeout);timeout=setTimeout(abort,30000)}
+  const reset=()=>{clearTimeout(timeout);timeout=setTimeout(abort,remote?10000:30000)}
   try{
    signal?.throwIfAborted()
    reset()
-   const r=await fetch(path,{priority:'low',signal:controller.signal,cache:attempt?'reload':'default'})
+   const r=await fetch(remote?mirror+path:path,{priority:'low',signal:controller.signal,cache:attempt>0?'reload':'default'})
    if(!r.ok)throw Error(path+' HTTP '+r.status)
    const reader=r.body.getReader(), blocks=[]
    let count=0
@@ -198,12 +211,19 @@ async function download(path,signal){
    }
    if(count!==size)throw Error(path+' incomplete')
    const blob=new Blob(blocks,{type:part?'application/octet-stream':'application/wasm'})
+   clearTimeout(timeout)
+   if(remote)await verifyMirror(path,blob)
    if(cache)cache.put(path,new Response(blob)).catch(()=>{})
    return blob
   }catch(e){
    abort()
    received.delete(path)
    if(signal?.aborted||attempt>=2)throw e
+   if(remote){
+    if(++mirrorFailures>=2)useMirror=false
+    console.warn('Falling back to Pages',path,e)
+    continue
+   }
    await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
   }finally{
    clearTimeout(timeout)
